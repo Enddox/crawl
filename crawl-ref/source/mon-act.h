@@ -34,6 +34,9 @@ bool handle_throw(monster* mons, bolt &beem, bool teleport, bool check_only,
                   bool force = false);
 
 void handle_monsters(bool with_noise = false);
+void monster_tick(int duration);
+void run_ready_monsters();
+bool monster_acts(int mid, int expected_energy, int duration);
 void handle_monster_move(monster* mon);
 
 void queue_monster_for_action(monster* mons);

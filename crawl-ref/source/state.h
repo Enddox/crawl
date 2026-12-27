@@ -14,6 +14,7 @@
 #include "game-exit-type.h"
 #include "game-type.h"
 #include "player.h"
+#include "turn-scheduler.h"
 
 class monster;
 class mon_acting;
@@ -51,6 +52,8 @@ struct game_state
     time_t last_winch;       // Time of last resize, for crash dumps.
 
     uint64_t seed;
+
+    TurnScheduler turn_scheduler; // Co-op initiative scheduler (turn-scheduler.h)
 
     bool io_inited;         // Is curses or the equivalent initialised?
     bool need_save;         // Set to true when game can be saved, false when the game ends.

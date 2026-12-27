@@ -1745,12 +1745,12 @@ bool handle_throw(monster* mons, bolt & beem, bool teleport, bool check_only, bo
 }
 
 // Give the monster its action energy (aka speed_increment).
-static void _monster_add_energy(monster& mons)
+static void _monster_add_energy(monster& mons, int duration)
 {
     if (mons.speed > 0)
     {
         // Randomise to make counting off monster moves harder:
-        const int energy_gained = div_rand_round(mons.speed * you.time_taken, 10);
+        const int energy_gained = div_rand_round(mons.speed * duration, 10);
         mons.speed_increment += energy_gained;
     }
 }
@@ -1797,7 +1797,7 @@ static int _tentacle_move_speed(monster_type type)
         return 0;
 }
 
-static void _pre_monster_move(monster& mons)
+static void _pre_monster_move(monster& mons, int duration)
 {
     mons.hit_points = min(mons.max_hit_points, mons.hit_points);
 
@@ -1805,7 +1805,7 @@ static void _pre_monster_move(monster& mons)
         && !player_in_branch(BRANCH_ABYSS)
         && !player_in_branch(BRANCH_ZIGGURAT))
     {
-        for (int i = 0; i < you.time_taken; ++i)
+        for (int i = 0; i < duration; ++i)
         {
             if (one_chance_in(100))
             {
@@ -1854,7 +1854,7 @@ static void _pre_monster_move(monster& mons)
 
     mon_acting mact(&mons);
 
-    _monster_add_energy(mons);
+    _monster_add_energy(mons, duration);
 
     // Handle clouds on nonmoving monsters.
     if (mons.speed == 0)
@@ -1865,7 +1865,7 @@ static void _pre_monster_move(monster& mons)
 
     // Apply monster enchantments once for every normal-speed
     // player turn.
-    mons.ench_countdown -= you.time_taken;
+    mons.ench_countdown -= duration;
     while (mons.ench_countdown < 0)
     {
         mons.ench_countdown += 10;
@@ -1878,7 +1878,7 @@ static void _pre_monster_move(monster& mons)
     // Memory is decremented here for a reason -- we only want it
     // decrementing once per monster "move".
     if (mons.foe_memory > 0 && !you.penance[GOD_ASHENZARI] && !you.doing_monster_catchup)
-        mons.foe_memory -= you.time_taken;
+        mons.foe_memory -= duration;
 
     // Otherwise there are potential problems with summonings.
     if (mons.type == MONS_GLOWING_SHAPESHIFTER)
@@ -2615,7 +2615,7 @@ void monster::stop_being_caught(bool drop_net)
     del_ench(ENCH_HELD);
 }
 
-static void _ancient_zyme_sicken(monster* mons)
+static void _ancient_zyme_sicken(monster* mons, int duration)
 {
     if (is_sanctuary(mons->pos()))
         return;
@@ -2643,7 +2643,7 @@ static void _ancient_zyme_sicken(monster* mons)
         }
         else
         {
-            if (x_chance_in_y(you.time_taken, 60))
+            if (x_chance_in_y(duration, 60))
                 you.sicken(15 + random2(30));
         }
     }
@@ -2654,12 +2654,12 @@ static void _ancient_zyme_sicken(monster* mons)
         if (m && cell_see_cell(mons->pos(), *ri, LOS_SOLID_SEE)
             && could_harm_enemy(mons, m))
         {
-            m->sicken(2 * you.time_taken);
+            m->sicken(2 * duration);
         }
     }
 }
 
-static void _post_monster_move(monster* mons)
+static void _post_monster_move(monster* mons, int duration)
 {
     if (invalid_monster(mons))
         return;
@@ -2673,7 +2673,7 @@ static void _post_monster_move(monster* mons)
         mons->catch_breath();
 
     if (mons->type == MONS_ANCIENT_ZYME)
-        _ancient_zyme_sicken(mons);
+        _ancient_zyme_sicken(mons, duration);
 
     mons_update_aura(*mons);
 
@@ -2757,16 +2757,15 @@ static void _post_monster_move(monster* mons)
         monster_die(*mons, KILL_NON_ACTOR, NON_MONSTER);
 }
 
-priority_queue<pair<monster *, int>,
-               vector<pair<monster *, int> >,
-               MonsterActionQueueCompare> monster_queue;
-
-// Inserts a monster into the monster queue (needed to ensure that any monsters
-// given energy or an action by a effect can actually make use of that energy
-// this round)
+// Marks a monster as ready to act right now (needed to ensure that any
+// monsters given energy or an action by an effect can actually make use of
+// that energy this round).
 void queue_monster_for_action(monster* mons)
 {
-    monster_queue.emplace(mons, mons->speed_increment);
+    if (invalid_monster(mons) || !mons->alive())
+        return;
+    crawl_state.turn_scheduler.note_monster_ready(mons->mid,
+        crawl_state.turn_scheduler.world_time(), mons->speed_increment);
 }
 
 void clear_monster_flags()
@@ -2843,48 +2842,81 @@ void print_mons_left_view_messages()
  *
  * @param with_noise whether to process noises after the loop.
  */
-void handle_monsters(bool with_noise)
+// Ticks every monster for an elapsed `duration` auts: energy gain and the rest
+// of the once-per-player-turn monster processing. Monsters that reach action
+// energy are noted in the turn scheduler.
+void monster_tick(int duration)
 {
+    crawl_state.turn_scheduler.clear_monsters();
+    const int t0 = crawl_state.turn_scheduler.world_time() - duration;
+
     for (monster_iterator mi; mi; ++mi)
     {
-        _pre_monster_move(**mi);
-        if (!invalid_monster(*mi) && mi->alive() && mi->has_action_energy())
-            monster_queue.emplace(*mi, mi->speed_increment);
+        monster &mons = **mi;
+        const int energy_before = mons.speed_increment;
+        _pre_monster_move(mons, duration);
+        if (!invalid_monster(&mons) && mons.alive() && mons.has_action_energy())
+        {
+            const int ready_at = energy_before >= TurnScheduler::ENERGY_THRESHOLD
+                ? t0
+                : TurnScheduler::crossing_time(t0, energy_before, mons.speed,
+                                               duration);
+            crawl_state.turn_scheduler.note_monster_ready(mons.mid, ready_at,
+                                                          mons.speed_increment);
+        }
+        fire_final_effects();
+    }
+}
+
+// Performs one action for the monster `mid`, as scheduled by the turn
+// scheduler. Returns false if the monster can no longer act.
+bool monster_acts(int mid, int expected_energy, int duration)
+{
+    monster *mon = monster_by_mid(mid);
+    if (!mon || invalid_monster(mon) || !mon->alive() || !mon->has_action_energy())
+        return false;
+
+    _update_monster_attitude(mon);
+
+    // Only move the monster if nothing else has played with its energy
+    // during their turn. If something has, it keeps its energy and will be
+    // re-evaluated by the scheduler.
+    if (mon->speed_increment == expected_energy)
+    {
+        handle_monster_move(mon);
+        _post_monster_move(mon, duration);
         fire_final_effects();
     }
 
+    return true;
+}
+
+// Lets ready monsters act in initiative order until the next scheduled actor
+// is a player (or nobody is ready).
+void run_ready_monsters()
+{
     int tries = 0; // infinite loop protection, shouldn't be ever needed
-    while (!monster_queue.empty())
+    scheduled_actor actor = crawl_state.turn_scheduler.next_actor();
+    while (actor.kind == scheduled_actor::MONSTER)
     {
         if (tries++ > 32767)
         {
-            die("infinite handle_monsters() loop, mons[0 of %d] is %s",
-                (int)monster_queue.size(),
-                monster_queue.top().first->name(DESC_PLAIN, true).c_str());
+            die("infinite run_ready_monsters() loop at world time %d",
+                crawl_state.turn_scheduler.world_time());
         }
 
-        monster *mon = monster_queue.top().first;
-        const int oldspeed = monster_queue.top().second;
-        monster_queue.pop();
+        monster *mon = monster_by_mid(actor.id);
+        const int duration = crawl_state.turn_scheduler.last_duration();
 
-        if (invalid_monster(mon) || !mon->alive() || !mon->has_action_energy())
-            continue;
-
-        _update_monster_attitude(mon);
-
-        // Only move the monster if nothing else has played with its energy
-        // during their turn.
-        // If something's played with the energy, they get added back to
-        // the queue just after this.
-        if (oldspeed == mon->speed_increment)
+        const bool valid = monster_acts(actor.id, actor.energy, duration);
+        if (!valid || invalid_monster(mon) || !mon->alive()
+            || !mon->has_action_energy())
         {
-            handle_monster_move(mon);
-            _post_monster_move(mon);
-            fire_final_effects();
+            crawl_state.turn_scheduler.forget_monster(actor.id);
         }
-
-        if (mon->has_action_energy())
-            monster_queue.emplace(mon, mon->speed_increment);
+        else
+            crawl_state.turn_scheduler.update_monster_energy(actor.id,
+                                                             mon->speed_increment);
 
         // If the player got banished, discard pending monster actions.
         if (you.banished)
@@ -2894,9 +2926,23 @@ void handle_monsters(bool with_noise)
             you.clear_fearmongers();
             you.stop_constricting_all();
             you.stop_being_constricted();
+            crawl_state.turn_scheduler.clear_monsters();
             break;
         }
+
+        actor = crawl_state.turn_scheduler.next_actor();
     }
+}
+
+void handle_monsters(bool with_noise)
+{
+    if (crawl_state.turn_scheduler.player_count() == 0)
+        crawl_state.turn_scheduler.reset(1);
+
+    const int duration = you.time_taken;
+    crawl_state.turn_scheduler.advance_after_player_action(0, duration);
+    monster_tick(duration);
+    run_ready_monsters();
 
     // Process noises now (before clearing the sleep flag).
     if (with_noise)
