@@ -140,11 +140,17 @@ enum player_trigger_type
     NUM_PLAYER_TRIGGER_TYPES,
 };
 
+class player;
+constexpr int MAX_PLAYERS = 2;
+extern player players[MAX_PLAYERS];
+
 // needed for assert in is_player()
 #ifdef DEBUG_GLOBALS
 #define you (*real_you)
+#else
+extern int active_player;
+#define you (players[active_player])
 #endif
-extern player you;
 
 typedef FixedVector<int, NUM_DURATIONS> durations_t;
 
@@ -719,7 +725,7 @@ public:
     bool is_player() const override
     {
 #ifndef DEBUG_GLOBALS
-        ASSERT(this == (actor*)&you); // there can be only one
+        ASSERT(this == &players[0] || this == &players[1]);
 #endif
         return true;
     }
@@ -1113,6 +1119,24 @@ protected:
 
     void _removed_fearmonger(bool quiet = false);
     bool _possible_fearmonger(const monster* mon) const;
+};
+
+// Makes players[slot] the active player (`you`) for the lifetime of the
+// object and restores the previous active player on destruction.
+class ScopedActivePlayer
+{
+public:
+    explicit ScopedActivePlayer(int slot);
+    ~ScopedActivePlayer();
+    ScopedActivePlayer(const ScopedActivePlayer &) = delete;
+    ScopedActivePlayer &operator=(const ScopedActivePlayer &) = delete;
+
+private:
+#ifdef DEBUG_GLOBALS
+    player *m_prev;
+#else
+    int m_prev;
+#endif
 };
 
 class monster;

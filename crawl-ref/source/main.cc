@@ -171,8 +171,6 @@ CLua dlua(false);      // Lua interpreter for the dungeon builder.
 crawl_environment env; // Requires dlua.
 crawl_tile_environment tile_env;
 
-player you;
-
 game_state crawl_state;
 
 void world_reacts();

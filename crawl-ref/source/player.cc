@@ -103,6 +103,34 @@
 #include "xom.h"
 #include "zot.h" // bezotting_level
 
+player players[MAX_PLAYERS];
+#ifndef DEBUG_GLOBALS
+int active_player = 0;
+#else
+extern player *real_you;
+#endif
+
+ScopedActivePlayer::ScopedActivePlayer(int slot)
+{
+    ASSERT(slot >= 0 && slot < MAX_PLAYERS);
+#ifdef DEBUG_GLOBALS
+    m_prev = real_you;
+    real_you = &players[slot];
+#else
+    m_prev = active_player;
+    active_player = slot;
+#endif
+}
+
+ScopedActivePlayer::~ScopedActivePlayer()
+{
+#ifdef DEBUG_GLOBALS
+    real_you = m_prev;
+#else
+    active_player = m_prev;
+#endif
+}
+
 static void _pruneify()
 {
     if (!you.may_pruneify())

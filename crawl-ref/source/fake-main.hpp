@@ -32,7 +32,6 @@ CLua clua(true);
 CLua dlua(false);      // Lua interpreter for the dungeon builder.
 crawl_environment env; // Requires dlua.
 crawl_tile_environment tile_env; // Requires dlua.
-player you;
 game_state crawl_state;
 
 void process_command(command_type, command_type = CMD_NO_CMD);
