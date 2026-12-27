@@ -42,8 +42,8 @@ el trabajo vive solo en el fork local. La licencia del fork sigue siendo GPLv2+.
   para dos).
 - Turnos simultáneos o en tiempo real: solo actúa un personaje por vez.
 - PvP, emparejamiento público, voz, cuentas nuevas.
-- Balance específico para dos jugadores (los monstruos no escalan), XP
-  compartida, revivir al caído, botín compartido.
+- Balance específico para dos jugadores (los monstruos no escalan), bolsa
+  común de XP u oro, revivir al caído, botín compartido.
 - Coop fuera del navegador (WebTiles): nada de consola local ni tiles de
   escritorio para dos jugadores.
 - Móvil u otras plataformas.
@@ -122,13 +122,24 @@ el trabajo vive solo en el fork local. La licencia del fork sigue siendo GPLv2+.
   compartido sin cambios. El conocimiento del mapa (`env.map_knowledge`) es
   compartido para los dos.
 - Estado de control que hoy es de un solo jugador y vive fuera de `player` o en
-  `crawl_state` (viaje automático y su ruta en `env`, descanso/repetir,
-  autoexplorar, macros y buffer de teclas, `prev_cmd`, `repeat_cmd`, delays
+  `crawl_state` (viaje automático y su ruta, descanso/repetir, autoexplorar,
+  macros y buffer de teclas, `prev_cmd`, `repeat_cmd`, delays
   `current_delay()`, cursor de apuntado) se agrupa en una estructura por
-  jugador (`PlayerControl`) accesible desde el contexto activo. Para la v1 basta
-  con: guardar macros/buffer por jugador, y cancelar viaje/descanso/repetir del
-  jugador que deja de estar activo antes de cambiar el contexto. El resto del
-  estado de control se puede ir moviendo a medida que se detecte.
+  jugador (`PlayerControl`) accesible desde el contexto activo. `env` y
+  `crawl_state` dejan de guardar viaje, ruta, descanso, repetir y delays: pasan
+  a `PlayerControl`. Cuando al jugador `i` le toca turno:
+  - si tiene un delay en curso (`you_are_delayed()`), se ejecuta su paso de
+    delay automáticamente como acción de ese turno (ponerse armadura,
+    memorizar, canalizar, etc.), sin pedir teclas;
+  - si está viajando, descansando o repitiendo, se ejecuta su siguiente paso
+    automático como acción de ese turno;
+  - si no, se le pide el comando.
+  Así los delays, el viaje y el descanso se intercalan con el otro jugador y
+  con los monstruos sin cancelarse ni bloquear al compañero.
+- Ajustes, keymap y rc/Lua (`Options`, `initfile.cc`) son estado global del
+  proceso: en la v1 ambos jugadores usan la configuración del dueño. Queda
+  documentado como limitación conocida; tener configuración por jugador es
+  trabajo posterior.
 - Cualquier caché estático que dependa de `you` se audita y se invalida o
   mueve al cambiar de jugador activo (campo de visión, conocimiento de
   monstruos, etc.).
@@ -165,7 +176,23 @@ dentro de `crawl_state`.
      como hoy), luego los jugadores por orden de asiento.
   Un monstruo ejecuta una acción y gasta energía; si le queda energía
   suficiente vuelve a entrar en la cola para ser elegido otra vez. Un jugador
-  recibe el prompt y su acción vuelve a avanzar el reloj.
+  recibe el prompt (o ejecuta su paso automático de delay/viaje/descanso, ver
+  5.1) y su acción vuelve a avanzar el reloj.
+- **Tick de los dos jugadores.** En cada avance del reloj por `d` auts se
+  ejecuta también la parte de `player_reacts()` (`player-reacts.cc:1423`) de
+  cada jugador vivo, cada uno bajo su `ScopedActivePlayer` y usando `d` en vez
+  de `you.time_taken`: duración de estados, veneno, regeneración, nubes y
+  terreno bajo sus pies, hambre, constricción, ticks de dios, teleportitis y
+  reacciones de sigilo. Ningún personaje se congela mientras juega el otro.
+- **Reloj compartido y contadores por jugador.** `world_time` es la única
+  fuente de tiempo para los sistemas del mundo: efectos temporizados y spawns
+  de `handle_time()` (`timed-effects.cc`), marea de Shoals, timers de monstruos
+  y lurkers, `last_seen_time` del mapa, respawn de compañeros de dios y
+  `env.turns_on_level`. Los sistemas compartidos que hoy leen
+  `you.elapsed_time` pasan a leer el reloj compartido. Cada jugador conserva
+  sus contadores personales (su tiempo jugado, `num_turns`, estadísticas y
+  puntuación) para su ficha y el resumen final. Con un solo jugador ambos
+  relojes coinciden y el comportamiento no cambia.
 - **Equivalencia con un jugador.** Con un solo jugador, tras cada acción su
   `ready_at` es igual a `T`, el reloj avanza `d`, los monstruos ganan energía
   igual que hoy y actúan todos los que estén listos antes de volver a pedir
@@ -213,6 +240,20 @@ dentro de `crawl_state`.
 - **Áreas y rayos.** Un rayo, explosión, nube o aura puede alcanzar a los dos
   jugadores; cada afectado se procesa con su contexto. Los efectos de terreno
   (agua, liquidez) no cambian.
+- **XP y atribución de bajas.** La XP de cada monstruo muerto se reparte entre
+  los jugadores según el daño que haya hecho cada uno; el daño de aliados e
+  invocaciones se acredita a su dueño. `monster` guarda el daño acumulado por
+  jugador (se serializa en `tags.cc`) y se apoya en `blame_damage` y en el
+  reparto que ya usa `_calc_player_experience()` (`mon-death.cc:245-316`).
+  Las muertes por veneno, trampa o terreno se acreditan con la misma
+  atribución. La XP se aplica al jugador que la gana en el acto, aunque no
+  tenga el turno, bajo su contexto.
+- **Contacto entre jugadores.** No hay PvP: un jugador no puede apuntar al
+  otro con cuerpo a cuerpo, armas a distancia ni hechizos dirigidos. El otro
+  jugador se trata como aliado a efectos de movimiento: se puede intercambiar
+  casilla con él al moverse hacia su casilla, pero no atravesarlo. Áreas,
+  rayos, nubes y auras sí afectan a los dos. Los objetos del suelo son del que
+  los coge.
 - **Visión, mensajes y ruido.** La vista y el campo de visión se calculan
   siempre para el jugador activo en el momento de dibujar o de decidir qué ve
   ese jugador. En la v1 el registro de mensajes es compartido: ambos clientes
@@ -246,10 +287,10 @@ dentro de `crawl_state`.
 - **Inicio.** Los dos aparecen en la entrada del nivel inicial, en casillas
   libres adyacentes a la escalera de subida (o la más cercana libre). Empieza
   el turno el jugador con `ready_at` más antiguo; a igualdad, el asiento 0.
-- **Progresión.** Cada jugador gana su propia XP y su propio oro con lo que
-  hace; no hay reparto. Los monstruos no escalan por ser dos. Los objetos del
-  suelo son compartidos: el que lo coge, lo tiene (con confirmación de "esto
-  es para X" más adelante si hace falta).
+- **Progresión.** Cada jugador tiene su propia ficha de XP (repartida según el
+  daño causado, ver 5.3) y su propio oro. Los monstruos no escalan por ser dos.
+  Los objetos del suelo son compartidos: el que lo coge, lo tiene (con
+  confirmación de "esto es para X" más adelante si hace falta).
 - **Guardado.** La partida pertenece a la cuenta del dueño. Se guarda el estado
   del mundo como hoy más las dos fichas de jugador (la ficha 0 con los tags
   actuales y la ficha 1 en un bloque adicional). Al cargar se restauran las dos
@@ -290,6 +331,14 @@ dentro de `crawl_state`.
   bloqueante: J1 elige especie/trasfondo/nombre en su pantalla, luego J2 en la
   suya; ambos ven "listo, esperando al otro" y al estar los dos arranca la
   partida. El personaje de cada uno se crea con su contexto activo.
+- **Cuentas.** El invitado necesita una cuenta WebTiles existente en el
+  servidor (el dueño puede crearla en su propio servidor). El enlace o código
+  de invitación vincula la cuenta del invitado como slot 1 de esa partida. No
+  hay modo invitado sin cuenta en la v1.
+- **Desconexión.** Si el cliente de un jugador se cae, la partida se queda
+  esperando su entrada cuando le toca turno, sin límite de tiempo. El dueño
+  puede cerrar la partida (se guarda) desde el lobby. Si el jugador vuelve a
+  entrar con su misma cuenta al enlace de la partida en curso, retoma su slot.
 
 ### 5.6 Build, servidor y entorno
 
@@ -359,21 +408,35 @@ aparte, tras aprobar este diseño.
 - Muerte de cualquiera termina la partida en la v1.
 - Las escaleras mueven a los dos; las transiciones que separarían al equipo se
   bloquean o adaptan.
-- Sin escalado de monstruos; XP y oro individuales; objetos del suelo para el
-  que los coja.
+- Sin escalado de monstruos; oro individual y objetos del suelo para el que los
+  coja.
+- XP repartida entre los jugadores según el daño causado a cada monstruo; el
+  daño de aliados e invocaciones se acredita a su dueño. Se aplica al instante,
+  aunque el que la gana no tenga el turno.
+- Sin PvP directo: no se puede apuntar al compañero; se intercambia casilla
+  con él como con un aliado; áreas, rayos, nubes y auras afectan a ambos.
+- En cada avance del reloj se tickean los dos jugadores (estados, veneno,
+  regeneración, dioses, etc.), no solo el que acaba de actuar.
+- El reloj compartido es la fuente de tiempo de los sistemas del mundo; cada
+  jugador conserva sus contadores personales para su ficha y el resumen.
+- Los delays y las actividades automáticas (viaje, descanso, repetir) se
+  reanudan como acción automática cuando le toca el turno a ese jugador; no se
+  cancelan ni bloquean al compañero.
+- Keymap, opciones y rc/Lua compartidos: ambos usan la configuración del dueño
+  en la v1.
+- El invitado necesita una cuenta WebTiles existente en el servidor; la
+  invitación vincula su cuenta como slot 1.
+- Si un jugador se desconecta, la partida espera su turno sin límite; el dueño
+  puede cerrar la partida (se guarda) y el jugador puede retomar al volver con
+  su cuenta.
 - Transporte solo por WebTiles en navegador; hosting en WSL2/Linux.
 - El modo de un jugador no cambia.
 
 ## 9. Preguntas abiertas
 
-- ¿Hay alguna preferencia sobre el hosting para jugar con otra persona: WSL2 en
-  esta PC con túnel, o un VPS Linux? (No cambia el diseño del software, sí el
-  hito M0.)
-- ¿La partida debe poder continuar si uno de los dos muere (el otro sigue solo
-  o se revive)? La propuesta es que no en la v1.
-- ¿Qué pasa si un jugador se queda desconectado mucho tiempo: pausa indefinida
-  hasta que vuelva, o el dueño puede cerrar la partida? La propuesta es pausa
-  con opción del dueño a cerrar y guardar.
+- ¿Dónde se aloja la partida para jugar con la otra persona: WSL2 en esta PC
+  (con túnel si el amigo está fuera de la red local) o un VPS Linux? No cambia
+  el diseño del software, sí el primer paso del hito M0.
 
 ## 10. Lo que queda para el plan
 
