@@ -419,6 +419,19 @@ static void _launch_game_loop()
              && !crawl_state.seen_hups);
 }
 
+// Makes the player the scheduler picked as the next actor the active player
+// (`you`) and refreshes the view when it changes.
+static void _activate_scheduled_player()
+{
+    const scheduled_actor actor = crawl_state.turn_scheduler.next_actor();
+    if (actor.kind != scheduled_actor::PLAYER || actor.id == active_player)
+        return;
+
+    active_player = actor.id;
+    viewwindow();
+    update_screen();
+}
+
 NORETURN static void _launch_game()
 {
     const bool game_start = startup_step();
@@ -492,7 +505,10 @@ NORETURN static void _launch_game()
 
     cursor_control ccon(!Options.use_fake_player_cursor);
     while (true)
+    {
+        _activate_scheduled_player();
         _input();
+    }
 }
 
 static void _show_commandline_options_help()
