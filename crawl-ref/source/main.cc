@@ -2579,8 +2579,20 @@ static void _update_still_winds()
     end_still_winds();
 }
 
+static void _tick_players(int duration)
+{
+    const int count = std::max(1, crawl_state.turn_scheduler.player_count());
+    for (int slot = 0; slot < count && slot < MAX_PLAYERS; ++slot)
+    {
+        ScopedActivePlayer ctx(slot);
+        player_reacts(duration);
+    }
+}
+
 void world_reacts()
 {
+    const int duration = you.time_taken;
+
     // All markers should be activated at this point.
     ASSERT(!env.markers.need_activate());
 
@@ -2627,7 +2639,7 @@ void world_reacts()
     run_environment_effects();
 
     if (!crawl_state.game_is_arena())
-        player_reacts();
+        _tick_players(duration);
 
     if (player_in_branch(BRANCH_ABYSS))
         maybe_shift_abyss_around_player();

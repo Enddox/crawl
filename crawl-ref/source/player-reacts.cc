@@ -1420,7 +1420,7 @@ static void _update_sunder_status()
         you.attribute[ATTR_SUNDERING_CHARGE] = 0;
 }
 
-void player_reacts()
+void player_reacts(int duration)
 {
     // don't allow reactions while stair peeking in descent mode
     if (crawl_state.game_is_descent() && !env.properties.exists(DESCENT_STAIRS_KEY))
@@ -1438,11 +1438,11 @@ void player_reacts()
     if (you.form == transformation::eel_hands && one_chance_in(500))
         _do_eel_flavour_msg();
 
-    _handle_fugue(you.time_taken);
+    _handle_fugue(duration);
     if (you.has_mutation(MUT_WARMUP_STRIKES))
-        you.rev_down(you.time_taken);
+        you.rev_down(duration);
 
-    if (x_chance_in_y(you.time_taken, 10 * BASELINE_DELAY))
+    if (x_chance_in_y(duration, 10 * BASELINE_DELAY))
     {
         const int teleportitis_level = get_teleportitis_level();
 
@@ -1470,7 +1470,7 @@ void player_reacts()
 
     abyss_maybe_spawn_xp_exit();
     if (player_in_branch(BRANCH_ABYSS) && you.depth >= 5 && you.skill_cost_level == 27)
-        you.props[ABYSS_LOITERING_TIME_KEY].get_int() += you.time_taken;
+        you.props[ABYSS_LOITERING_TIME_KEY].get_int() += duration;
 
     actor_apply_cloud(&you);
     // Immunity due to just casting Volatile Blastmotes. Only lasts for one
@@ -1481,9 +1481,9 @@ void player_reacts()
     actor_apply_toxic_bog(&you);
 
     if (you.duration[DUR_FRIGID_WALLS_ACTIVE])
-        frigid_walls_damage(you.time_taken);
+        frigid_walls_damage(duration);
 
-    _regenerate_hp_and_mp(you.time_taken);
+    _regenerate_hp_and_mp(duration);
 
     // Update attunement of regeneration items if our hp/mp has refilled.
     _maybe_attune_regen_items();
@@ -1504,7 +1504,7 @@ void player_reacts()
     you.handle_constriction();
 
     if (you.duration[DUR_POISONING])
-        handle_player_poison(you.time_taken);
+        handle_player_poison(duration);
 
     if (you.form == transformation::bat_swarm)
     {

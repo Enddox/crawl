@@ -3,7 +3,7 @@
 void check_trapped();
 
 // Used only in world_reacts()
-void player_reacts();
+void player_reacts(int duration);
 void player_reacts_to_monsters();
 
 // Also used in places where we skip world_reacts for instant turns.
