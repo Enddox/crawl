@@ -2666,7 +2666,7 @@ base_game_options::~base_game_options()
 game_options::game_options()
     : base_game_options(),
     seed(0), seed_from_rc(0),
-    no_save(false), no_player_bones(false),
+    no_save(false), coop_local(false), no_player_bones(false),
     sc_entries(0), sc_format(-1),
     language(lang_t::EN),
     lang_name(nullptr)
@@ -4868,6 +4868,7 @@ enum commandline_option_type
     CLO_PRINT_WEBTILES_OPTIONS,
 #endif
     CLO_RESET_CACHE,
+    CLO_COOP_LOCAL,
 
     CLO_NOPS
 };
@@ -4921,7 +4922,7 @@ static const char *cmd_ops[] =
 #ifdef USE_TILE_WEB
     "webtiles-socket", "await-connection", "print-webtiles-options",
 #endif
-    "reset-cache",
+    "reset-cache", "coop-local",
 };
 
 
@@ -6214,6 +6215,11 @@ bool parse_args(int argc, char **argv, bool rc_only)
         case CLO_NO_SAVE:
             if (!rc_only)
                 Options.no_save = true;
+            break;
+
+        case CLO_COOP_LOCAL:
+            if (!rc_only)
+                Options.coop_local = true;
             break;
 
         case CLO_NO_PLAYER_BONES:

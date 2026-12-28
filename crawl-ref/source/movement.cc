@@ -948,6 +948,16 @@ static bool _handle_player_step(const coord_def& targ, int& delay, const int del
         return false;
     }
 
+    // Co-op: the other player currently blocks the way.
+    if (actor *other = actor_at(targ))
+    {
+        if (other->is_player() && other != &you)
+        {
+            mprf("You bump into %s.", other->as_player()->your_name.c_str());
+            return false;
+        }
+    }
+
     // First, check for fighting a monster.
     if (mon)
     {

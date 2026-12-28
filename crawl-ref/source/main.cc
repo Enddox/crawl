@@ -428,6 +428,7 @@ static void _activate_scheduled_player()
         return;
 
     active_player = actor.id;
+    mprf("%s's turn.", you.your_name.c_str());
     viewwindow();
     update_screen();
 }

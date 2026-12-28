@@ -628,6 +628,7 @@ public:
     wizard_option_type explore_mode;  // no, never, start in explore mode
 
     bool           no_save;    // don't use persistent save files
+    bool           coop_local; // local hotseat two-player co-op prototype (dev)
     bool           no_player_bones;   // don't save player's info in bones files
 
     // internal use only:

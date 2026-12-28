@@ -11,6 +11,7 @@
 #include "arena.h"
 #include "branch.h"
 #include "command.h"
+#include "coop.h"
 #include "coordit.h"
 #include "ctest.h"
 #include "database.h"
@@ -1114,6 +1115,8 @@ bool startup_step()
     {
         clear_message_store();
         setup_game(ng);
+        if (Options.coop_local)
+            setup_coop_partner(ng);
         newchar = true;
         choice.seed = Options.seed; // kind of ugly, but may be changed during
                                     // setup_game.
