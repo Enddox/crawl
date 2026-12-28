@@ -417,10 +417,27 @@ static void _draw_outside_los(screen_cell_t *cell, const coord_def &gc)
 #endif
 }
 
+// Returns the slot of the non-active player standing at gc, or -1.
+static int _partner_player_slot_at(const coord_def &gc)
+{
+    const int count = std::min(MAX_PLAYERS,
+                               std::max(1, crawl_state.turn_scheduler.player_count()));
+    for (int slot = 0; slot < count; ++slot)
+    {
+        if (slot == active_player)
+            continue;
+        if (players[slot].pos() == gc && players[slot].on_current_level)
+            return slot;
+    }
+    return -1;
+}
+
 static void _draw_player(screen_cell_t *cell,
                          const coord_def &gc,
-                         bool anim_updates)
+                         bool anim_updates,
+                         int slot)
 {
+    ScopedActivePlayer ctx(slot);
     // Player overrides everything in cell.
     cell->glyph  = mons_char(you.symbol);
     cell->colour = mons_class_colour(you.symbol);
@@ -952,7 +969,14 @@ void draw_cell(screen_cell_t *cell, const coord_def &gc,
              && !crawl_state.game_is_arena()
              && !crawl_state.arena_suspended)
     {
-        _draw_player(cell, gc, anim_updates);
+        _draw_player(cell, gc, anim_updates, active_player);
+    }
+    else if (you.see_cell(gc) && _partner_player_slot_at(gc) != -1
+             && _layers & Layer::PLAYER
+             && !crawl_state.game_is_arena()
+             && !crawl_state.arena_suspended)
+    {
+        _draw_player(cell, gc, anim_updates, _partner_player_slot_at(gc));
     }
     else if (you.see_cell(gc))
         _draw_los(cell, gc, anim_updates);

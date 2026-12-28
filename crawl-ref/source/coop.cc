@@ -64,4 +64,5 @@ void setup_coop_partner(const newgame_def &ng)
     }
 
     crawl_state.turn_scheduler.reset(2);
+    mprf("%s joins you as your co-op partner!", players[1].your_name.c_str());
 }
