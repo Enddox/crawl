@@ -66,8 +66,11 @@ actor* actor_at(const coord_def& c)
 {
     if (!in_bounds(c))
         return nullptr;
-    if (c == you.pos())
-        return &you;
+    const int count = std::min(MAX_PLAYERS,
+                               std::max(1, crawl_state.turn_scheduler.player_count()));
+    for (int slot = 0; slot < count; ++slot)
+        if (players[slot].pos() == c)
+            return &players[slot];
     return monster_at(c);
 }
 

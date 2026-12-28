@@ -24,6 +24,7 @@ clua.o \
 cluautil.o \
 colour.o \
 command.o \
+coop.o \
 coord.o \
 coord-circle.o \
 coordit.o \
